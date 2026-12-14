@@ -1,204 +1,92 @@
-# PRANA VENTURE — Production Deployment Runbook
+# PRANA VENTURE — Deployment Runbook
 
-Goal: run this app **24/7 for the whole company, free of cost**, with a **unique
-strong login for every employee**, reachable from anywhere over the internet.
+This project has a React/Vite browser client, Supabase Auth/PostgreSQL, and Supabase Edge Functions for privileged operations. The browser must never receive a service-role/secret key or the operator PIN secret.
 
-> ## ⚠️ UPDATES since this runbook was first written (2026-06-08) — read first
-> Three things changed; the phases below still apply except where these override:
->
-> 1. **HOST = Cloudflare Pages, NOT Vercel.** Vercel's free tier *prohibits commercial use* (this is a company tool), so Phase 4 below is replaced by: dash.cloudflare.com → Workers & Pages → Create → Pages → **Connect to Git** → pick `Akilanan/prana-production-app` → preset **Vite**, build `npm run build`, output `dist` → add the env vars → Save & Deploy. (Same env vars as Phase 4, **minus** `VITE_OPERATOR_SECRET` — see #3.) Supabase stays the backend.
-> 2. **Real-time is enabled.** Migration `0004_enable_realtime.sql` is applied; the dashboard updates live across devices. Also applied: `0003_lockdown_security_definer_functions.sql` (security hardening). Nothing to do — just don't skip these two if you ever rebuild the DB.
-> 3. **The operator PIN secret moved SERVER-SIDE** (out of the public bundle) into the `operator-login` Edge Function. So:
->    - **DROP `VITE_OPERATOR_SECRET`** from the frontend env (Cloudflare) — the app no longer reads it.
->    - **SET it as an Edge Function secret instead:** Supabase → Edge Functions → **Manage secrets** → add `OPERATOR_SECRET` = the **same** long random value you pass to the seed (Phase 0.2 / 2.2). Or CLI: `supabase secrets set OPERATOR_SECRET=<value> --project-ref czfhyqvpfulpwpsgempf`.
->    - The seed (`npm run seed:prod`) is **unchanged** — it still uses `OPERATOR_SECRET` from your terminal; that value must equal the function secret.
->    - After seeding + setting the secret, **verify one operator PIN login** on the live site (this is the only path that can't be tested before go-live).
+> **Deployment target:** Cloudflare Pages for the static Vite frontend and Supabase for the database/auth/Edge Functions. Do not follow older Vercel or client-side PIN-secret instructions in historical notes.
 
-## Architecture (what runs where)
+## 1. Security prerequisites
 
-```
-  Employees' phones / PCs
-        |  (internet — open a URL, log in)
-        v
-  [ Vercel ]        <- the app's screens (static files)   FREE, always-on
-        |
-        v
-  [ Supabase ]      <- database + logins + security rules  FREE tier
-```
+1. Rotate any Supabase service-role key that was ever pasted into a chat, committed or otherwise exposed. Use the current Supabase dashboard and never reuse a leaked credential.
+2. Generate a fresh operator secret in a private terminal:
+   ```powershell
+   node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
+   ```
+3. Save the value in a password manager. Configure it as the Supabase Edge Function secret named `OPERATOR_SECRET`, and use the identical value only in the private terminal environment for `seed.prod.mjs`.
+4. Never define `VITE_OPERATOR_SECRET`. The Vite `VITE_*` prefix makes values browser-visible.
 
-- **Your laptop is only for setup**, not for running the app. Once deployed,
-  you can close it; the app stays online.
-- **The company server is not needed** for this cloud setup. (It's noted for the
-  future if you ever want to self-host.)
-
-## Accounts you need (all free)
-
-| Service | Used for | Cost |
-|---|---|---|
-| Supabase | Database + logins | Free tier |
-| GitHub | Stores the code so Vercel can deploy it | Free |
-| Vercel | Hosts the app, gives a permanent URL | Free (Hobby) |
-
----
-
-## Phase 0 — Security first (do this once)
-
-**0.1 Rotate the exposed service_role key.** It was pasted into chat earlier, so
-treat it as leaked. Supabase → **Settings → API → service_role → Reset**. Copy
-the new one; you'll use it only in your terminal in Phase 2 (never in the app,
-never in git).
-
-**0.2 Generate your OPERATOR_SECRET** (a long random string that hardens operator
-PIN logins). In a terminal:
+Set the Edge Function secret with the Supabase CLI (replace the project reference with the target project):
 
 ```powershell
-node -e "console.log(require('crypto').randomBytes(24).toString('base64url'))"
+supabase secrets set OPERATOR_SECRET=<random-secret> --project-ref YOUR_PROJECT_REF
 ```
 
-Save the output somewhere safe (a password manager). You'll paste the **same**
-value in two places: `VITE_OPERATOR_SECRET` (the app) and `OPERATOR_SECRET` (the
-seed). They must match or operators can't log in.
+The Edge Functions use the Supabase platform-provided secret-key environment for privileged API calls. Do not manually add a service-role/secret key to Cloudflare Pages.
 
----
+## 2. Create the Supabase project and apply migrations
 
-## Phase 1 — Create the database schema
+1. Create or select the target Supabase project.
+2. Link the local repository to the project with the Supabase CLI.
+3. Review the files in `supabase/migrations/` and apply **all migrations in ascending order**. Do not stop after the initial schema/RLS migrations; later migrations add throttling, column restrictions, Edge Function support and realtime behavior.
+4. Confirm RLS is enabled and test the policies with separate operator, supervisor and admin accounts.
 
-Supabase → **SQL Editor** → run these two files **in order** (open each from the
-repo, paste, Run):
+Use the Supabase SQL editor or CLI in a controlled test project first. Never run the demo `seed.sql` against a live business database.
 
-1. `supabase/migrations/0001_schema.sql`  — the tables
-2. `supabase/migrations/0002_rls_audit.sql` — the security rules (Row-Level
-   Security) and audit trail
+## 3. Configure and deploy Edge Functions
 
-You only do this once per project.
+Deploy both functions from the repository:
 
----
+- `operator-login`: accepts a PIN and returns a session only after server-side checks and throttling.
+- `admin-users`: verifies the signed-in caller and allows only an active admin to administer users.
 
-## Phase 2 — Create your real users + data (generates passwords)
+Ensure the function CORS allow-list contains the exact Cloudflare Pages production origin. Verify that `OPERATOR_SECRET` is configured as a function secret. The browser sends the user's session token; it never receives the privileged secret.
 
-**2.1 Fill in your company details.** Copy the template and edit it with your
-real people, machines, and components:
+## 4. Create real company users
 
-```powershell
-Copy-Item supabase\company.config.example.json supabase\company.config.json
-```
+1. Copy `supabase/company.config.example.json` to `supabase/company.config.json`.
+2. Add real operator names/PINs, manager usernames, machines and components. Keep `company.config.json` out of Git.
+3. In PowerShell, set the following for this terminal session only:
+   ```powershell
+   $env:SUPABASE_URL = "https://YOUR_PROJECT_REF.supabase.co"
+   $env:SUPABASE_SERVICE_ROLE_KEY = "<fresh service-role key>"
+   $env:OPERATOR_SECRET = "<same value configured for Edge Functions>"
+   npm run seed:prod
+   ```
+4. The production seeder generates unique manager passwords and writes a private `CREDENTIALS.txt`. Give each person only their own credentials, then delete the file securely.
+5. Verify one operator PIN login and one manager/admin login against the deployed Edge Functions and RLS policies.
 
-Open `supabase/company.config.json` and edit:
-- **operators** — each shop-floor worker + a unique PIN (3–8 digits). They log in
-  with just the PIN.
-- **managers** — supervisors/admins. Give a short `username` (e.g. `anita`); the
-  script generates a strong password for each.
-- **machines** — your CNC machine codes (there's no in-app screen to add machines
-  yet, so list them here).
-- **components** — what you produce. `industry` must be `railway`, `wind`,
-  `marine`, `other`, or omitted. `target` = monthly target qty.
+Do not use `npm run seed` or `seed.sql` for production. Those scripts are for disposable demo data and contain known sample identities.
 
-This file is **gitignored** — it never gets committed.
+## 5. Deploy the frontend to Cloudflare Pages
 
-**2.2 Run the production seed** in your terminal (PowerShell), pasting the FRESH
-service_role key and your OPERATOR_SECRET — these stay in your terminal only:
+Connect this repository to Cloudflare Pages using the Vite preset.
 
-```powershell
-$env:SUPABASE_URL = "https://czfhyqvpfulpwpsgempf.supabase.co"
-$env:SUPABASE_SERVICE_ROLE_KEY = "<fresh service_role key from Phase 0.1>"
-$env:OPERATOR_SECRET = "<the value from Phase 0.2>"
-npm run seed:prod
-```
+- Build command: `npm ci && npm run build`
+- Build output directory: `dist`
+- Build environment variables:
+  - `VITE_SUPABASE_URL` = the Supabase project URL
+  - `VITE_SUPABASE_ANON_KEY` = the anon/publishable key for the client
 
-It prints `Seeded N operators, M managers, ...` and writes **`CREDENTIALS.txt`**
-in the project root — a printable sheet of every login. This file is gitignored.
-**Print it, give each person only their own line, then delete it.**
+Only the public anon/publishable key belongs in the frontend. RLS and grants must be correct before exposing real tables. Never configure `OPERATOR_SECRET`, a service-role/secret key, or a database password as a Vite/Cloudflare frontend variable.
 
----
+## 6. Operational verification
 
-## Phase 3 — Put the code on GitHub
+Before sharing the app with employees, test all of the following with non-production test users:
 
-If the repo isn't on GitHub yet (using the GitHub CLI, which prompts you to log
-in in the browser):
+- Operator PIN login, invalid PIN handling, throttling and deactivated-user rejection.
+- Manager/admin authentication and role-based page/data access.
+- Operator can only create/read their own production entries.
+- Manager/admin corrections and deletions create audit records.
+- Duplicate operator/component/shift/date rows are rejected.
+- Shift 3 entries use the date on which the shift started.
+- Month/plan changes, multi-device updates and realtime behavior.
+- Backup creation and restore procedure.
 
-```powershell
-gh auth login
-gh repo create prana-production-app --private --source . --remote origin --push
-```
+Do not put real employee, salary, payroll or production information into the public demo. Record any deployment issues and fix them before using this for real operations.
 
-(Or create an empty private repo on github.com and `git push` to it.) Your secret
-files — `.env`, `company.config.json`, `CREDENTIALS.txt` — are gitignored and
-will **not** be uploaded. Verify with `git status` before pushing.
+## 7. Secrets and recovery
 
----
-
-## Phase 4 — Deploy on Vercel (the always-on part)
-
-1. Go to **vercel.com** → sign in with GitHub (free "Hobby" plan).
-2. **Add New → Project → Import** your `prana-production-app` repo.
-3. Vercel auto-detects **Vite**. Leave build settings as-is
-   (build: `npm run build`, output: `dist`).
-4. Expand **Environment Variables** and add **three** (mark them for all
-   environments):
-   - `VITE_SUPABASE_URL` = `https://czfhyqvpfulpwpsgempf.supabase.co`
-   - `VITE_SUPABASE_ANON_KEY` = your anon public key (Supabase → Settings → API)
-   - `VITE_OPERATOR_SECRET` = the **same** value from Phase 0.2
-5. Click **Deploy**. After ~1 minute you get a permanent URL like
-   `https://prana-production-app.vercel.app`. That URL is your company app — share
-   it with employees.
-
-> Do **not** add the service_role key to Vercel. It is never used by the app.
-
-Every time you `git push` to the main branch later, Vercel rebuilds and updates
-the live site automatically.
-
----
-
-## Phase 5 — Verify & hand out logins
-
-1. Open your Vercel URL on your phone (mobile data, to prove it works off your
-   network).
-2. **Operator tab** → a PIN from your config → you should reach the shift-entry
-   screen.
-3. **Manager tab** → an admin username + the generated password → dashboard.
-4. Hand out logins from `CREDENTIALS.txt`, then **delete the file**.
-
----
-
-## Running it day-to-day
-
-- **Add a new employee later:** edit `supabase/company.config.json`, re-run
-  `npm run seed:prod` (existing users keep working; new ones are created; note
-  that re-running regenerates manager passwords — see the new `CREDENTIALS.txt`).
-- **Add components:** an admin can do this in the app. **Add machines:** edit the
-  config and re-run the seed (no in-app screen for machines yet).
-- **Deactivate someone:** set `"active": false` for them in the DB (Supabase →
-  Table editor → `users`), or ask me to add an admin toggle.
-
-## Backups (recommended)
-
-Supabase free tier keeps your data but does **not** include automatic daily
-backups. Once a month (or weekly), export a snapshot:
-Supabase → **Database → Backups** (or **Table editor → export CSV** per table).
-Ask me and I can add a one-command export script.
-
-## Cost & limits (staying free)
-
-Supabase free tier: 500 MB database (years of production logs for a CNC shop),
-50,000 monthly active users, 5 GB bandwidth. It only pauses after **7 days of no
-activity** — a daily-use app never pauses. Vercel Hobby is free for this static
-app. **Net cost: $0.** If you ever outgrow it, Supabase Pro is ~$25/mo, but you
-are nowhere near that.
-
-## Optional niceties (ask me)
-
-- A custom domain (e.g. `prana.yourcompany.com`) instead of the `.vercel.app` URL.
-- An in-app admin screen to manage users/machines (removes the re-seed step).
-- Automatic database backups to a file/Drive on a schedule.
-
----
-
-## Security checklist before go-live
-
-- [ ] service_role key **rotated** (Phase 0.1) and never committed/shared.
-- [ ] `VITE_OPERATOR_SECRET` set in Vercel and matches the seed's `OPERATOR_SECRET`.
-- [ ] Demo logins (`admin/admin123`, PIN `1001`, etc.) are **not** used — your
-      `company.config.json` has real people only.
-- [ ] `git status` shows no `.env`, `company.config.json`, or `CREDENTIALS.txt`.
-- [ ] `CREDENTIALS.txt` deleted after handing out logins.
-- [ ] Operators understand PINs are personal (output is attributed to them).
+- Rotate any service-role/secret credential that has appeared in Git history, chat, logs or screenshots.
+- Keep `SUPABASE_SERVICE_ROLE_KEY`, `OPERATOR_SECRET` and manager credentials in a password manager or server-side secrets store.
+- Do not paste credentials into ChatGPT, issue comments, README files or commit messages.
+- Keep `company.config.json`, `.env` and `CREDENTIALS.txt` out of Git; verify `git status` before every push.
+- Maintain regular database backups and periodically test a restore, not just the creation of a backup.
