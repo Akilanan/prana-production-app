@@ -1,179 +1,108 @@
-# PRANA VENTURE — Production Tracking App
+# PRANA VENTURE — CNC Production Tracking
 
-Daily production planning with **Plan vs Actual** tracking for CNC manufacturing
-(railway / wind / marine). Operators log output after each of the three daily
-shifts; supervisors and admins set plans and watch a live dashboard.
+A production-tracking application for CNC manufacturing teams. Operators record output by shift; supervisors and administrators manage plans, capacity and operational data through a Plan vs Actual dashboard.
 
-This is the **complete web app**: React + Vite + Tailwind frontend, and a
-Supabase (PostgreSQL + Auth) backend. It runs in a **local demo mode out of the
-box**, and switches to the real multi-user Supabase backend the moment you add
-your project keys — no code changes.
+> **Project status:** portfolio project / working prototype. The repository contains a local demo data layer and a Supabase-backed deployment path. A successful local build is not proof of a configured production deployment; verify the Supabase project, migrations, Edge Functions and access policies before using company data.
 
----
+[![CI](https://github.com/Akilanan/prana-production-app/actions/workflows/ci.yml/badge.svg)](https://github.com/Akilanan/prana-production-app/actions/workflows/ci.yml)
 
-## Quick start (local demo — no backend needed)
+## Core workflows
 
-Requires **Node.js 18+**.
+- Shift-based production entry (06:00–14:00, 14:00–22:00 and 22:00–06:00).
+- Plan vs Actual production reporting by component, machine and month.
+- Machine loading / capacity planning and operation routing.
+- Role-specific operator, supervisor and administrator experiences.
+- Duplicate-entry constraints, audit events and Supabase Row-Level Security.
+- Real-time dashboard updates when the required migrations and realtime configuration are applied.
+
+## Stack
+
+React 18 · Vite 5 · Tailwind CSS · Supabase Auth · PostgreSQL · Supabase Edge Functions · Recharts · Docker (optional local database tooling).
+
+## Run the local demo
+
+Requires Node.js 20+ and npm.
 
 ```bash
-npm install
+npm ci
 npm run dev
 ```
 
-Open the URL Vite prints (usually http://localhost:5173) and log in:
+The local demo uses browser storage; it is not a shared multi-user database. Its sample PINs and sample manager credentials are intentionally disposable **local-demo-only credentials**. Never use them for a live shop floor or a real Supabase project.
 
-| Role | How to log in |
-|------|----------------|
-| Operator | **Operator** tab → PIN **1001** (or 1002 / 1003) |
-| Supervisor | **Manager** tab → `anita` / `anita123` |
-| Admin | **Manager** tab → `admin` / `admin123` |
+## Supabase-backed mode
 
-In demo mode data is stored in your browser (localStorage). Two devices won't
-share data — that's exactly what the Supabase backend below fixes.
+The browser uses only the Supabase project URL and anon/publishable key:
 
----
-
-## The two modes
-
-The UI imports its data layer from `src/lib/db.js`, which auto-selects:
-
-- **Local demo** — when no Supabase env vars are set. Uses `src/lib/localDb.js`.
-- **Supabase (production)** — when `VITE_SUPABASE_URL` and
-  `VITE_SUPABASE_ANON_KEY` are set. Uses `src/lib/supabaseClient.js`.
-
-Both implementations expose the identical interface, so `App.jsx` never changes.
-
----
-
-## Going live with Supabase
-
-### 1. Create the database
-1. Create a project at [supabase.com](https://supabase.com). From **Settings →
-   API**, copy the **Project URL**, the **anon public** key, and the
-   **service_role** key (keep this one secret).
-2. In **SQL Editor**, run in order:
-   - `supabase/migrations/0001_schema.sql` — the five tables + audit table,
-     constraints, indexes, and the duplicate-entry guard.
-   - `supabase/migrations/0002_rls_audit.sql` — Row-Level Security for the three
-     roles + audit/`created_by` triggers.
-
-### 2. Seed demo data (optional but recommended for testing)
-Pick one:
-
-- **Node (recommended — reliably creates Auth users):**
-  ```bash
-  SUPABASE_URL="https://YOUR-REF.supabase.co" \
-  SUPABASE_SERVICE_ROLE_KEY="YOUR-SERVICE-ROLE-KEY" \
-  npm run seed
-  ```
-- **Pure SQL:** run `supabase/seed.sql` in the SQL Editor. If its auth-user
-  section errors on your Supabase version, create the 5 users with the Node
-  script (or **Authentication → Add user**) and re-run only Part B.
-
-### 3. Point the app at Supabase
-Create a `.env` file (copy `.env.example`):
-
-```
-VITE_SUPABASE_URL=https://YOUR-REF.supabase.co
-VITE_SUPABASE_ANON_KEY=YOUR-ANON-PUBLIC-KEY
+```env
+VITE_SUPABASE_URL=https://YOUR-PROJECT.supabase.co
+VITE_SUPABASE_ANON_KEY=YOUR-ANON-OR-PUBLISHABLE-KEY
 ```
 
-Restart `npm run dev`. The console logs `[PRANA] data layer: supabase`. Same
-demo logins as above (operators by PIN, managers by `anita` / `admin`).
+These values are public browser configuration. Database security must come from correctly configured RLS policies and least-privilege grants. **Never put a Supabase service-role/secret key in a Vite variable, frontend bundle, theme setting or public repository.**
 
----
+### Operator authentication boundary
 
-## How login maps to Supabase Auth
+The production operator PIN flow calls the `operator-login` Supabase Edge Function. The function holds `OPERATOR_SECRET` server-side and performs the PIN-to-authentication exchange with server-side throttling.
 
-- **Managers** sign in with **email + password**. The *Username* field accepts a
-  bare name (`anita`) or a full email; the client maps a bare name to
-  `<name>@prana.app`.
-- **Operators** sign in with a **PIN**. Each operator is a real Auth user with a
-  synthetic email `<pin>@operator.prana.app`; the actual password is
-  `PIN + OPERATOR_SECRET` (the operator only types the PIN). The PIN is also kept
-  in `users.login_code`.
+- Set `OPERATOR_SECRET` in **Supabase Edge Function secrets**.
+- The production seeding command must use the same value in its private terminal environment.
+- Do not create `VITE_OPERATOR_SECRET`; do not put the secret in Cloudflare Pages build variables.
+- `admin-users` is also a Supabase Edge Function. It validates the caller's authenticated session and admin role before using the platform-provided secret key.
+- The old client-side PIN-secret mechanism is retired.
 
-> **`OPERATOR_SECRET` must be identical** in `src/lib/supabaseClient.js`,
-> `supabase/seed.mjs`, and `supabase/seed.sql`. Change it from the default — and
-> change the demo passwords — before production.
+For production user setup, follow [DEPLOY.md](DEPLOY.md) and use `npm run seed:prod` with a private `company.config.json`. The production seed generates unique manager passwords and does not create fake production entries. Its credential sheet is private and must be deleted after credentials are distributed.
 
-PINs are intentionally low-entropy (fine for a trusted shop floor). For stronger
-security, lengthen PINs, rotate `OPERATOR_SECRET`, or move to a kiosk model where
-the tablet authenticates once and the PIN only attributes the entry.
+The regular `seed.mjs` and `seed.sql` are disposable demo/test seeders only. They contain known sample identities and require explicit opt-in; never use them for a real business rollout.
 
----
+## Build and verify
 
-## Deploy
-
-No server to host — Supabase is the backend. Build the frontend and host the
-static output.
-
-**Vercel:** import the repo → Framework preset **Vite** → add env vars
-`VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` → Deploy.
-
-**Netlify:** Build command `npm run build`, Publish directory `dist`, add the
-same two env vars under **Site settings → Environment variables** → Deploy.
-
----
-
-## What the system enforces (business rules)
-
-- **Shift 3 crosses midnight** (22:00–06:00): output is recorded against the date
-  the shift *started* (the entry screen reminds operators).
-- **No duplicate entries** for the same operator / component / shift / date —
-  enforced by a DB `UNIQUE` constraint and mirrored in demo mode. The entry form
-  also warns before the confirm step.
-- **Roles:** operators can only log their own output; supervisors/admins set
-  plans and correct or delete entries; admins have full access (enforced by RLS).
-- **Working days** are editable per component, per month.
-- **Components are deactivated, never deleted**, so production history stays
-  intact.
-- **Audit trail:** every supervisor/admin correction or deletion of an entry is
-  logged to `entry_audit` (who, when, before/after).
-
----
-
-## Project structure
-
-```
-prana-production-app/
-├─ index.html
-├─ package.json
-├─ vite.config.js
-├─ tailwind.config.js
-├─ postcss.config.js
-├─ .env.example
-├─ src/
-│  ├─ main.jsx                 # React entry
-│  ├─ index.css                # Tailwind directives
-│  ├─ App.jsx                  # the full UI: Login, Shift Entry, Dashboard, Plan Setup
-│  └─ lib/
-│     ├─ db.js                 # selects supabase vs local based on env
-│     ├─ supabaseClient.js     # production data layer (Supabase)
-│     └─ localDb.js            # demo data layer (localStorage)
-└─ supabase/
-   ├─ migrations/
-   │  ├─ 0001_schema.sql        # tables, constraints, indexes, duplicate guard
-   │  └─ 0002_rls_audit.sql     # RLS policies + audit/created_by triggers
-   ├─ seed.sql                  # demo data (SQL)
-   └─ seed.mjs                  # demo data (Node + Auth admin API)
+```bash
+npm ci
+npm run build
+npm run check-dist
 ```
 
----
+GitHub Actions runs these checks on pushes and pull requests. The pre-deploy check confirms the build contains the expected Supabase project configuration.
 
-## Security notes
+## Data integrity and security model
 
-- The **anon key is safe in the browser** — Row-Level Security is what protects
-  the data. The **service_role key bypasses RLS**; use it only in `seed.mjs` or
-  server-side code, never in the frontend or in git.
-- Change `OPERATOR_SECRET` and all demo passwords before production.
-- Adding users at runtime needs the service role, so it belongs in a small admin
-  tool or a Supabase Edge Function (a Phase 2 addition, not included here).
+- RLS policies separate operator-owned production entries from manager/admin views.
+- Database constraints prevent duplicate operator/component/shift/day entries.
+- Trigger-based audit records capture corrections/deletions.
+- The Edge Function keeps the operator PIN secret out of the browser.
+- The service-role credential bypasses RLS; it belongs only in a secure terminal or server-side secret manager.
+- Do not use real employee, payroll or production data in the public demo.
 
-## Optional next steps (Phase 2)
-- A clean logout that also ends the Supabase session (`db.signOut()` exists).
-- Surface the duplicate-entry message in the UI (wrap the entry submit in
-  try/catch and show `err.message`).
-- A real-time dashboard via Supabase Realtime subscriptions.
-- Reports with date-range filters and Excel/PDF export; an admin screen for
-  managing users, machines, and components.
+## Repository layout
+
+```
+src/
+  App.jsx                 # operator, manager, planning and reporting UI
+  lib/
+    db.js                 # local demo vs Supabase data-layer selector
+    localDb.js            # local-only demo storage
+    supabaseClient.js     # public Supabase client + Edge Function calls
+supabase/
+  migrations/             # schema, RLS, throttling, audit and realtime changes
+  functions/
+    operator-login/       # server-side PIN authentication
+    admin-users/          # privileged user administration
+  seed.prod.mjs           # real company setup; generates manager passwords
+  seed.mjs                # disposable demo seeding only
+  seed.sql                # disposable SQL demo seeding only
+scripts/
+  check-dist.mjs          # fail build if expected Supabase config is absent
+```
+
+## Before a real deployment
+
+1. Rotate any service-role key that was ever shared or committed.
+2. Apply and verify every migration in `supabase/migrations/` in ascending order.
+3. Set `OPERATOR_SECRET` as a Supabase Edge Function secret.
+4. Set only the Supabase URL and anon/publishable key in Cloudflare Pages.
+5. Seed real accounts with `seed.prod.mjs`; do not run demo seeds.
+6. Test operator login, manager login, role boundaries, RLS, shift-3 date handling, duplicate prevention and audit logging using test accounts.
+7. Confirm backups and recovery procedures before storing real operational data.
+
+See [DEPLOY.md](DEPLOY.md) for the deployment runbook.
