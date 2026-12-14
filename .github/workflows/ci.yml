@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prana-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # Public project URL and a deliberately invalid placeholder anon key are
+      # enough for a production-shaped Vite build; CI never connects to Supabase.
+      VITE_SUPABASE_URL: https://czfhyqvpfulpwpsgempf.supabase.co
+      VITE_SUPABASE_ANON_KEY: ci-placeholder-not-a-valid-key
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Build production-shaped frontend
+        run: npm run build
+
+      - name: Verify required Supabase configuration is present
+        run: npm run check-dist
