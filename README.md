@@ -15,6 +15,23 @@ A production-tracking application for CNC manufacturing teams. Operators record 
 - Duplicate-entry constraints, audit events and Supabase Row-Level Security.
 - Real-time dashboard updates when the required migrations and realtime configuration are applied.
 
+## Architecture at a glance
+
+\`\`\`mermaid
+flowchart TB
+  Operator[Operator workflow] --> App[React application]
+  Manager[Supervisor / admin workflows] --> App
+  App --> Selector[Data-layer selector]
+  Selector --> Local[Local browser-storage demo]
+  Selector --> Supabase[Supabase-backed mode]
+  Supabase --> DB[(PostgreSQL)]
+  Supabase --> Functions[Supabase Edge Functions]
+  DB --> Policies[Row-Level Security and audit triggers]
+\`\`\`
+
+The local demo and hosted data path are separate modes. The diagram describes the intended Supabase-backed architecture; it does not imply that a production Supabase project is configured.
+
+
 ## Stack
 
 React 18 · Vite 5 · Tailwind CSS · Supabase Auth · PostgreSQL · Supabase Edge Functions · Recharts · Docker (optional local database tooling).
