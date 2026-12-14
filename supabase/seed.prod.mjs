@@ -13,7 +13,7 @@
 //   2) in YOUR terminal (PowerShell), with the FRESH service_role key:
 //        $env:SUPABASE_URL = "https://YOUR-REF.supabase.co"
 //        $env:SUPABASE_SERVICE_ROLE_KEY = "<fresh service_role key>"
-//        $env:OPERATOR_SECRET = "<long random string>"   # MUST match VITE_OPERATOR_SECRET
+//        $env:OPERATOR_SECRET = "<long random string>"   # set the same value as the Supabase Edge Function secret
 //        npm run seed:prod
 //
 // The service-role key bypasses RLS — keep it SECRET, never ship it to the
@@ -34,8 +34,8 @@ if (!url || !serviceKey) {
   console.error("Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in your terminal first.");
   process.exit(1);
 }
-if (!OPERATOR_SECRET || OPERATOR_SECRET.length < 12) {
-  console.error("Set OPERATOR_SECRET (12+ chars). It MUST equal VITE_OPERATOR_SECRET in your .env / Vercel.");
+if (!OPERATOR_SECRET || OPERATOR_SECRET.length < 24) {
+  console.error("Set OPERATOR_SECRET (at least 24 characters). It must equal the Supabase Edge Function secret; do not put it in VITE_ variables.");
   process.exit(1);
 }
 
