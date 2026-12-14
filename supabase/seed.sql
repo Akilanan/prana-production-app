@@ -1,6 +1,7 @@
 -- ============================================================================
--- seed.sql  ·  Demo data matching the MVP. Run AFTER 0001 + 0002.
+-- seed.sql  ·  DISPOSABLE demo/test data only. Never run against a live business database.
 --
+-- This SQL seed contains sample identities and known demo manager passwords. Use seed.prod.mjs for real company setup.
 -- NOTE: creating Supabase Auth users from raw SQL touches the internal `auth`
 -- schema, whose columns vary slightly between Supabase versions. If PART A
 -- errors, comment it out and create the 5 demo users with seed.mjs (or the
@@ -18,8 +19,11 @@ declare
   v_op3 uuid := gen_random_uuid();
   v_sup uuid := gen_random_uuid();
   v_adm uuid := gen_random_uuid();
-  v_secret text := 'prana-operator-v1';   -- MUST match OPERATOR_SECRET in supabaseClient.js
+  v_secret text := 'REPLACE_WITH_A_RANDOM_DEMO_ONLY_SECRET';
 begin
+  if v_secret = 'REPLACE_WITH_A_RANDOM_DEMO_ONLY_SECRET' or length(v_secret) < 24 then
+    raise exception 'Replace v_secret with a random demo-only value (24+ chars) before running this throwaway SQL seed. Use seed.prod.mjs for production.';
+  end if;
   insert into auth.users
     (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
      created_at, updated_at, raw_app_meta_data, raw_user_meta_data,
