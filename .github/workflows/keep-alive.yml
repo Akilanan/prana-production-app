@@ -1,27 +1,35 @@
-# Daily Supabase keep-alive — free tier pauses projects after ~7 days idle.
-# Calls the public.keepalive() RPC (migration 0006): a real DB round-trip,
-# zero data exposed. Repo secrets needed: SUPABASE_URL, SUPABASE_ANON_KEY.
+# Daily Supabase keep-alive. Uses only the public RPC and public anon/publishable key.
 name: Supabase keep-alive
 
 on:
   schedule:
-    - cron: "23 2 * * *" # daily 02:23 UTC (~07:53 IST)
+    - cron: "23 2 * * *"
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   ping:
     runs-on: ubuntu-latest
+    timeout-minutes: 2
     steps:
       - name: Call keepalive RPC
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: |
-          code=$(curl -s -o /tmp/out -w "%{http_code}" \
-            -X POST "${{ secrets.SUPABASE_URL }}/rest/v1/rpc/keepalive" \
-            -H "apikey: ${{ secrets.SUPABASE_ANON_KEY }}" \
-            -H "Authorization: Bearer ${{ secrets.SUPABASE_ANON_KEY }}" \
-            -H "Content-Type: application/json" \
-            -d '{}')
-          echo "response: $(cat /tmp/out)"
-          if [ "$code" != "200" ]; then
-            echo "keepalive failed with HTTP $code"
+          set -euo pipefail
+          if [ -z "${SUPABASE_URL}" ] || [ -z "${SUPABASE_ANON_KEY}" ]; then
+            echo "Required SUPABASE_URL / SUPABASE_ANON_KEY repository secrets are not configured."
             exit 1
           fi
+          code=$(curl --fail-with-body --silent --show-error --max-time 20 \
+            -o /dev/null -w "%{http_code}" \
+            -X POST "${SUPABASE_URL}/rest/v1/rpc/keepalive" \
+            -H "apikey: ${SUPABASE_ANON_KEY}" \
+            -H "Authorization: Bearer ${SUPABASE_ANON_KEY}" \
+            -H "Content-Type: application/json" \
+            -d '{}')
+          echo "keepalive HTTP status: ${code}"
+          test "${code}" = "200"
