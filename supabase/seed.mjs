@@ -12,10 +12,18 @@ import { createClient } from "@supabase/supabase-js";
 
 const url = process.env.SUPABASE_URL;
 const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-const OPERATOR_SECRET = process.env.OPERATOR_SECRET || "prana-operator-v1"; // MUST match supabaseClient.js / VITE_OPERATOR_SECRET
+const OPERATOR_SECRET = process.env.OPERATOR_SECRET;
 
 if (!url || !serviceKey) {
   console.error("Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY environment variables.");
+  process.exit(1);
+}
+if (!OPERATOR_SECRET || OPERATOR_SECRET.length < 24) {
+  console.error("Set OPERATOR_SECRET (at least 24 characters) in your private terminal environment.");
+  process.exit(1);
+}
+if (process.env.ALLOW_DEMO_SEED !== "true") {
+  console.error("This script seeds disposable demo accounts and sample records. Set ALLOW_DEMO_SEED=true only for a throwaway project. Use npm run seed:prod for real company data.");
   process.exit(1);
 }
 
