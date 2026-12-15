@@ -18,7 +18,7 @@
     "@phosphor-icons/react": "^2.1.7",
     "@radix-ui/react-slot": "^1.2.5",
     "@radix-ui/react-toggle": "^1.1.11",
-    "@radix-ui/react-tooltip": "^1.2.9",
+    "@radix-ui/react-tooltip": "^1.4.4",
     "@react-three/drei": "^9.114.0",
     "@react-three/fiber": "^8.17.10",
     "@splinetool/react-spline": "^4.1.0",
